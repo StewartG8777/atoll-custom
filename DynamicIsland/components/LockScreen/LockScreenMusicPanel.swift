@@ -21,6 +21,24 @@ import Defaults
 
 
 struct LockScreenMusicPanel: View {
+    // ATOLL_CANOPY_V4
+    @Default(.canopyLockBackdrop) private var canopyLockBackdrop
+    @Default(.canopyLockTintStrength) private var canopyLockTintStrength
+    @Default(.canopyLockRadius) private var canopyLockRadius
+    @Default(.canopyLockProgressTint) private var canopyLockProgressTint
+    @Default(.canopyLockProgressColor) private var canopyLockProgressColor
+    @Default(.canopyLockExpand) private var canopyLockExpand
+    @Default(.canopyLockKeepExpanded) private var canopyLockKeepExpanded
+
+    // ATOLL_CUSTOM_V3
+    @Default(.customLockAutoArtwork) private var customLockAutoArtwork
+    @Default(.customLockRestoreOnPause) private var customLockRestoreOnPause
+    @Default(.customLockVisualizer) private var customLockVisualizer
+    @Default(.customLockBorder) private var customLockBorder
+    @Default(.customLockBorderColor) private var customLockBorderColor
+    @Default(.customLockBorderGlow) private var customLockBorderGlow
+    @State private var customAutoArtworkOwned = false
+
     private struct GlassLogSnapshot: Equatable {
         let style: LockScreenGlassStyle
         let customizationMode: LockScreenGlassCustomizationMode
@@ -243,7 +261,7 @@ struct LockScreenMusicPanel: View {
     }
 
     private var panelCornerRadius: CGFloat {
-        isExpanded ? expandedPanelCornerRadius : collapsedPanelCornerRadius
+        canopyLockRadius > 0 ? CGFloat(canopyLockRadius) : (isExpanded ? expandedPanelCornerRadius : collapsedPanelCornerRadius)
     }
 
     private var usesCustomLiquidGlass: Bool {
@@ -294,6 +312,16 @@ struct LockScreenMusicPanel: View {
     private var panelContent: some View {
         ZStack(alignment: .topLeading) {
             panelBackgroundLayer
+                .overlay {
+                    if canopyLockBackdrop == "artwork" && !usesSpotifyCanvasFallbackContentPresentation {
+                        LinearGradient(colors: [Color(nsColor: musicManager.avgColor).opacity(canopyLockTintStrength), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+                            .allowsHitTesting(false)
+                    } else if canopyLockBackdrop == "matte" && !usesSpotifyCanvasFallbackContentPresentation {
+                        (widgetAppearance.usesLightGlyphs ? Color.black : Color.white)
+                            .opacity(0.85)
+                            .allowsHitTesting(false)
+                    }
+                }
             panelForeground
 
                 .shadow(
@@ -306,7 +334,12 @@ struct LockScreenMusicPanel: View {
         .frame(width: currentSize.width, height: currentSize.height, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous))
         .overlay {
-            if showPanelBorder && !usesSpotifyCanvasFallbackContentPresentation {
+            if customLockBorder {
+                RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous)
+                    .strokeBorder(customLockBorderColor, lineWidth: 1.5)
+                    .shadow(color: customLockBorderGlow ? customLockBorderColor.opacity(0.8) : .clear, radius: 5)
+                    .allowsHitTesting(false)
+            } else if showPanelBorder && !usesSpotifyCanvasFallbackContentPresentation {
                 panelBorderOverlay
             }
         }
@@ -330,15 +363,42 @@ struct LockScreenMusicPanel: View {
         .onAppear {
             sliderValue = musicManager.elapsedTime
             isActive = true
+            if canopyLockExpand { isExpanded = true }
             logPanelAppearance()
             updatePanelSize(animated: false)
+            if canopyLockExpand { registerInteraction() }
             routeManager.refreshDevices()
             if musicManager.isAppleMusicActive {
                 Task { await airPlayManager.refreshDevices() }
             }
             logGlassState(reason: "Panel appeared")
         }
+        .task {
+            guard customLockAutoArtwork && fullscreenArtworkEnabled && musicManager.isPlaying else { return }
+            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+            guard !Task.isCancelled, customLockAutoArtwork, fullscreenArtworkEnabled,
+                  LockScreenManager.shared.isLocked, musicManager.isPlaying,
+                  musicManager.hasActiveSession, !fullscreenArtworkManager.isShowing else { return }
+            expandArtworkToFullscreen()
+            customAutoArtworkOwned = fullscreenArtworkManager.isShowing
+        }
+        .onChange(of: musicManager.isPlaying) { _, playing in
+            if !playing && customLockRestoreOnPause && customAutoArtworkOwned {
+                fullscreenArtworkManager.hide()
+                customAutoArtworkOwned = false
+            }
+        }
+        .onChange(of: customLockAutoArtwork) { _, enabled in
+            if !enabled && customAutoArtworkOwned {
+                fullscreenArtworkManager.hide()
+                customAutoArtworkOwned = false
+            }
+        }
         .onDisappear {
+            if customAutoArtworkOwned {
+                fullscreenArtworkManager.hide()
+                customAutoArtworkOwned = false
+            }
             isActive = false
             cancelCollapseTimer()
             isOutputPickerVisible = false
@@ -347,9 +407,13 @@ struct LockScreenMusicPanel: View {
             isParallaxSuspended = false
         }
         .onReceive(NotificationCenter.default.publisher(for: .atollArtworkWallpaperDismissed)) { _ in
+            customAutoArtworkOwned = false
             withAnimation(.easeInOut(duration: 0.28)) {
                 isArtworkFullscreen = false
             }
+        }
+        .onChange(of: canopyLockKeepExpanded) { _, keep in
+            if keep { cancelCollapseTimer() } else { registerInteraction() }
         }
         .onChange(of: isExpanded) { _, expanded in
             updatePanelSize()
@@ -612,7 +676,7 @@ struct LockScreenMusicPanel: View {
     @ViewBuilder
     private func visualizer(height: CGFloat) -> some View {
         let width = CGFloat(Defaults[.visualizerBarCount]) * 4
-        if Defaults[.useMusicVisualizer] {
+        if customLockVisualizer && Defaults[.useMusicVisualizer] {
             Rectangle()
                 .fill((Defaults[.coloredSpectrogram] ? Color(nsColor: musicManager.avgColor) : Color.gray).spectrogramGradient())
                 .mask {
@@ -677,6 +741,7 @@ struct LockScreenMusicPanel: View {
     private func registerInteraction() {
         cancelCollapseTimer()
         guard isExpanded else { return }
+        guard !canopyLockKeepExpanded else { return }
         guard !isPointerInsidePanel else { return }
 
         let workItem = DispatchWorkItem {
@@ -772,7 +837,7 @@ struct LockScreenMusicPanel: View {
     }
 
     private var progressSliderTint: Color {
-        sliderColor
+        canopyLockProgressTint ? canopyLockProgressColor : sliderColor
     }
 
     private var brandAccentColor: Color {

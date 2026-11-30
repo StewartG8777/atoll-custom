@@ -2836,6 +2836,23 @@ private struct DevicesSettingsView: View {
 }
 
 struct HUD: View {
+    // ATOLL_CUSTOM_V3
+    @Default(.classicVolumeHUD) private var classicVolumeHUD
+    @Default(.classicVolumeHUDColor) private var classicVolumeHUDColor
+    @Default(.classicVolumeHUDHeight) private var classicVolumeHUDHeight
+    @Default(.customVolumeHUDShape) private var customVolumeHUDShape
+    @Default(.customVolumeHUDColorMode) private var customVolumeHUDColorMode
+    @Default(.customVolumeHUDSecondColor) private var customVolumeHUDSecondColor
+    @Default(.customBrightnessHUD) private var customBrightnessHUD
+    @Default(.customBrightnessHUDColor) private var customBrightnessHUDColor
+    @Default(.customBrightnessHUDHeight) private var customBrightnessHUDHeight
+    @Default(.customBrightnessHUDShape) private var customBrightnessHUDShape
+    @Default(.customBrightnessHUDColorMode) private var customBrightnessHUDColorMode
+    @Default(.customBrightnessHUDSecondColor) private var customBrightnessHUDSecondColor
+    @Default(.customHUDAnimate) private var customHUDAnimate
+    @Default(.customHUDAnimationDuration) private var customHUDAnimationDuration
+    @Default(.customHUDShowMuteBar) private var customHUDShowMuteBar
+
     @EnvironmentObject var vm: DynamicIslandViewModel
     @Default(.inlineHUD) var inlineHUD
     @Default(.progressBarStyle) var progressBarStyle
@@ -2942,6 +2959,80 @@ struct HUD: View {
             }
 
             Section {
+                
+                Toggle("Boring Notch Classic volume HUD", isOn: $classicVolumeHUD)
+                    .disabled(!inlineHUD)
+                if classicVolumeHUD && inlineHUD {
+                    Picker("Volume bar shape", selection: $customVolumeHUDShape) {
+                        Text("Classic").tag("classic")
+                        Text("Slim").tag("slim")
+                        Text("Bold").tag("bold")
+                        Text("Glass-inspired").tag("glass")
+                        Text("Square").tag("square")
+                    }
+                    Picker("Volume colour mode", selection: $customVolumeHUDColorMode) {
+                        Text("Custom colour").tag("solid")
+                        Text("Accent colour").tag("accent")
+                        Text("Two-colour gradient").tag("gradient")
+                        Text("Rainbow gradient").tag("rainbow")
+                    }
+                    if customVolumeHUDColorMode == "solid" || customVolumeHUDColorMode == "gradient" {
+                        ColorPicker("Volume bar colour", selection: $classicVolumeHUDColor, supportsOpacity: false)
+                    }
+                    if customVolumeHUDColorMode == "gradient" {
+                        ColorPicker("Second volume colour", selection: $customVolumeHUDSecondColor, supportsOpacity: false)
+                    }
+                    Slider(value: $classicVolumeHUDHeight, in: 3...12, step: 1) { Text("Volume thickness") }
+                    Toggle("Show empty bar when muted", isOn: $customHUDShowMuteBar)
+                }
+                Toggle("Custom brightness HUD", isOn: $customBrightnessHUD)
+                    .disabled(!inlineHUD)
+                if customBrightnessHUD && inlineHUD {
+                    Picker("Brightness bar shape", selection: $customBrightnessHUDShape) {
+                        Text("Classic").tag("classic")
+                        Text("Slim").tag("slim")
+                        Text("Bold").tag("bold")
+                        Text("Glass-inspired").tag("glass")
+                        Text("Square").tag("square")
+                    }
+                    Picker("Brightness colour mode", selection: $customBrightnessHUDColorMode) {
+                        Text("Custom colour").tag("solid")
+                        Text("Accent colour").tag("accent")
+                        Text("Two-colour gradient").tag("gradient")
+                        Text("Rainbow gradient").tag("rainbow")
+                    }
+                    if customBrightnessHUDColorMode == "solid" || customBrightnessHUDColorMode == "gradient" {
+                        ColorPicker("Brightness bar colour", selection: $customBrightnessHUDColor, supportsOpacity: false)
+                    }
+                    if customBrightnessHUDColorMode == "gradient" {
+                        ColorPicker("Second brightness colour", selection: $customBrightnessHUDSecondColor, supportsOpacity: false)
+                    }
+                    Slider(value: $customBrightnessHUDHeight, in: 3...12, step: 1) { Text("Brightness thickness") }
+                }
+                if inlineHUD && (classicVolumeHUD || customBrightnessHUD) {
+                    Toggle("Animate custom bars", isOn: $customHUDAnimate)
+                    if customHUDAnimate {
+                        Slider(value: $customHUDAnimationDuration, in: 0.05...0.5, step: 0.05) { Text("Animation duration") }
+                    }
+                }
+                Button("Reset custom HUD appearance") {
+                    classicVolumeHUD = false
+                    customBrightnessHUD = false
+                    classicVolumeHUDColor = .white
+                    classicVolumeHUDHeight = 5
+                    customVolumeHUDShape = "classic"
+                    customVolumeHUDColorMode = "solid"
+                    customVolumeHUDSecondColor = .blue
+                    customBrightnessHUDColor = .yellow
+                    customBrightnessHUDHeight = 5
+                    customBrightnessHUDShape = "classic"
+                    customBrightnessHUDColorMode = "solid"
+                    customBrightnessHUDSecondColor = .orange
+                    customHUDAnimate = true
+                    customHUDAnimationDuration = 0.15
+                    customHUDShowMuteBar = true
+                }
+
                 Picker("HUD style", selection: $inlineHUD) {
                     Text("Default")
                         .tag(false)
@@ -3593,6 +3684,7 @@ struct Media: View {
                         .settingsHighlight(id: highlightID("Enable media panel blur"))
                 }
                 VStack(alignment: .leading, spacing: 4) {
+                    AtollCustomLockOptions(artworkAvailable: enableLockScreenMediaWidget && lockScreenMusicFullscreenArtworkEnabled)
                     Defaults.Toggle(key: .lockScreenMusicFullscreenArtworkEnabled) {
                         Text("Fullscreen artwork on right-click")
                     }
@@ -5999,6 +6091,7 @@ struct LockScreenSettings: View {
                             .settingsHighlight(id: highlightID("Enable media panel blur"))
                     }
                     VStack(alignment: .leading, spacing: 4) {
+                        AtollCustomLockOptions(artworkAvailable: enableLockScreenMediaWidget && lockScreenMusicFullscreenArtworkEnabled)
                         Defaults.Toggle(key: .lockScreenMusicFullscreenArtworkEnabled) {
                             Text("Fullscreen artwork on right-click")
                         }
@@ -9692,5 +9785,103 @@ private extension QuickShareProvider {
 
     var symbolFallbackName: String {
         id == "System Share Menu" ? "square.and.arrow.up.on.square" : "square.and.arrow.up"
+    }
+}
+
+// ATOLL_CUSTOM_V3: reactive settings, independent of built-in preferences.
+private struct AtollCustomLockOptions: View {
+    let artworkAvailable: Bool
+    @Default(.customLockAutoArtwork) private var automatic
+    @Default(.customLockRestoreOnPause) private var restoreOnPause
+    @Default(.customLockVisualizer) private var visualizer
+    @Default(.customLockBorder) private var border
+    @Default(.customLockBorderColor) private var borderColor
+    @Default(.customLockBorderGlow) private var glow
+
+    var body: some View {
+        Group {
+            Toggle("Automatically open fullscreen artwork when locking", isOn: $automatic)
+                .disabled(!artworkAvailable)
+            Toggle("Restore wallpaper when automatically expanded music pauses", isOn: $restoreOnPause)
+                .disabled(!artworkAvailable || !automatic)
+            Toggle("Allow visualizer on lock screen", isOn: $visualizer)
+            AtollCanopyAppearanceOptions()
+            Toggle("Custom lock screen player border", isOn: $border)
+            if border {
+                ColorPicker("Player border colour", selection: $borderColor, supportsOpacity: false)
+                Toggle("Glow around player border", isOn: $glow)
+            }
+            Button("Reset custom lock screen options") {
+                automatic = false
+                restoreOnPause = false
+                visualizer = true
+                border = false
+                borderColor = .blue
+                glow = false
+            }
+        }
+    }
+}
+
+// ATOLL_CANOPY_V4: independent preferences; original rendering is default.
+private struct AtollCanopyAppearanceOptions: View {
+    @Default(.canopyLockBackdrop) private var backdrop
+    @Default(.canopyLockTintStrength) private var strength
+    @Default(.canopyLockRadius) private var radius
+    @Default(.canopyLockProgressTint) private var customProgress
+    @Default(.canopyLockProgressColor) private var progressColor
+    @Default(.canopyLockExpand) private var expand
+    @Default(.canopyLockKeepExpanded) private var keepExpanded
+    @Default(.canopyDesktopPreset) private var preset
+    @Default(.canopyDesktopFloating) private var floating
+    @Default(.canopyDesktopTint) private var tint
+    @Default(.canopyDesktopProgress) private var progress
+    @Default(.canopyDesktopVisualizer) private var visualizer
+    @Default(.canopyDesktop24Hour) private var clock24
+
+    var body: some View {
+        Group {
+            Picker("Lock screen player background", selection: $backdrop) {
+                Text("Original Atoll").tag("original")
+                Text("Canopy-inspired artwork tint").tag("artwork")
+                Text("Matte").tag("matte")
+            }
+            if backdrop == "artwork" {
+                Slider(value: $strength, in: 0.05...0.65) { Text("Artwork tint strength") }
+            }
+            Picker("Player corner style", selection: $radius) {
+                Text("Original").tag(0.0)
+                Text("Square").tag(4.0)
+                Text("Soft").tag(20.0)
+                Text("Extra rounded").tag(40.0)
+            }
+            Toggle("Custom music progress colour", isOn: $customProgress)
+            if customProgress { ColorPicker("Music progress colour", selection: $progressColor, supportsOpacity: false) }
+            Toggle("Start with expanded lock screen player", isOn: $expand)
+            Toggle("Keep expanded player open", isOn: $keepExpanded)
+            Divider()
+            Text("Canopy-inspired desktop widget").font(.headline)
+            Text("Open or close from the Atoll menu bar. This desktop window is not the macOS authentication screen.").font(.caption).foregroundStyle(.secondary)
+            Picker("Desktop widget preset", selection: $preset) {
+                Text("Clock + music").tag("clockMusic")
+                Text("Now playing").tag("music")
+                Text("Synced lyrics").tag("lyrics")
+                Text("Minimal clock").tag("clock")
+            }
+            Toggle("Keep desktop widget above windows", isOn: $floating)
+            Toggle("Adaptive album colours", isOn: $tint)
+            Toggle("Show seek bar", isOn: $progress)
+            Toggle("Show desktop music visualizer", isOn: $visualizer)
+            Toggle("24-hour clock", isOn: $clock24)
+            Button("Open / close desktop widget") { AtollCanopyWidgetController.shared.toggle() }
+            Button("Reset Canopy-inspired options") {
+                backdrop = "original"; strength = 0.28; radius = 0
+                customProgress = false; progressColor = .white
+                expand = false; keepExpanded = false
+                preset = "clockMusic"; floating = false; tint = true
+                progress = true; visualizer = false; clock24 = false
+                AtollCanopyWidgetController.shared.hide()
+            }
+        }
     }
 }

@@ -52,6 +52,9 @@ struct DynamicNotchApp: App {
             Button("Settings") {
                 SettingsWindowController.shared.showWindow()
             }
+            Button("Toggle Canopy-style desktop widget") {
+                AtollCanopyWidgetController.shared.toggle()
+            }
             CheckForUpdatesView(updater: updaterController.updater)
             Divider()
             Button("Restart Atoll") {
@@ -311,6 +314,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     @objc func onScreenLocked(_: Notification) {
         print("Screen locked")
+        Task { @MainActor in AtollCanopyWidgetController.shared.hide() }
         hideWindowsForLock()
     }
 
@@ -1811,5 +1815,184 @@ final class MediaControlsStateCoordinator {
         guard let cached = Defaults[.cachedMusicControlWindowPreference] else { return }
         Defaults[.musicControlWindowEnabled] = cached
         Defaults[.cachedMusicControlWindowPreference] = nil
+    }
+}
+
+// ATOLL_CANOPY_V4: original implementation using existing Atoll media state.
+@MainActor
+final class AtollCanopyWidgetController: NSObject, NSWindowDelegate {
+    static let shared = AtollCanopyWidgetController()
+    private var panel: NSPanel?
+
+    func toggle() {
+        if panel != nil { hide(); return }
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 380, height: 420),
+                        styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        p.isReleasedWhenClosed = false
+        p.delegate = self
+        p.title = "Atoll Music Widget"
+        p.titleVisibility = .hidden
+        p.titlebarAppearsTransparent = true
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.hidesOnDeactivate = false
+        p.isMovableByWindowBackground = true
+        p.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        p.level = Defaults[.canopyDesktopFloating] ? .floating : .normal
+        p.contentView = NSHostingView(rootView: AtollCanopyDesktopWidget())
+        p.center()
+        panel = p
+        p.orderFrontRegardless()
+    }
+
+    func setFloating(_ enabled: Bool) {
+        panel?.level = enabled ? .floating : .normal
+    }
+
+    func hide() {
+        guard let p = panel else { return }
+        panel = nil
+        p.delegate = nil
+        p.orderOut(nil)
+        p.contentView = nil
+        p.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        panel = nil
+    }
+}
+
+@MainActor
+private struct AtollCanopyDesktopWidget: View {
+    @ObservedObject private var music = MusicManager.shared
+    @Default(.canopyDesktopPreset) private var preset
+    @Default(.canopyDesktopFloating) private var floating
+    @Default(.canopyDesktopTint) private var adaptiveTint
+    @Default(.canopyDesktopProgress) private var showProgress
+    @Default(.canopyDesktopVisualizer) private var visualizer
+    @Default(.canopyDesktop24Hour) private var clock24
+    @Default(.enableLyrics) private var lyricsEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sliderValue: Double = 0
+    @State private var dragging = false
+    @State private var lastDragged: Date = .distantPast
+
+    private var accent: Color { adaptiveTint ? Color(nsColor: music.avgColor) : .white }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            HStack {
+                Spacer()
+                Picker("Widget preset", selection: $preset) {
+                    Text("Clock + music").tag("clockMusic")
+                    Text("Now playing").tag("music")
+                    Text("Lyrics").tag("lyrics")
+                    Text("Clock").tag("clock")
+                }.labelsHidden().frame(width: 140)
+            }
+            Spacer(minLength: 0)
+            if preset == "clockMusic" || preset == "clock" { clock }
+            if preset == "music" || preset == "clockMusic" { player }
+            if preset == "lyrics" {
+                metadata
+                if lyricsEnabled && music.hasActiveSession {
+                    SyncedLyricsList(musicManager: music, style: SyncedLyricsStyle(
+                        fontSize: 21, lineSpacing: 14, horizontalPadding: 10,
+                        sung: .white, unsung: .white.opacity(0.4), idle: .white.opacity(0.4),
+                        tint: accent, placeholder: "No lyrics for this track"))
+                        .frame(maxHeight: .infinity)
+                } else {
+                    Text("Enable Atoll lyrics to read along.").foregroundStyle(.secondary)
+                    if !lyricsEnabled { Button("Enable lyrics") { lyricsEnabled = true } }
+                    Spacer(minLength: 0)
+                }
+                if showProgress { seekBar }
+                transport
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .frame(width: 380, height: 420)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 28).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 28).fill(Color.black.opacity(0.55))
+                if adaptiveTint && preset != "clock" && music.hasActiveSession {
+                    RoundedRectangle(cornerRadius: 28).fill(LinearGradient(colors: [accent.opacity(0.4), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.18), lineWidth: 1).allowsHitTesting(false) }
+        .preferredColorScheme(.dark)
+        .onChange(of: floating) { _, value in AtollCanopyWidgetController.shared.setFloating(value) }
+        .onAppear { sliderValue = music.elapsedTime }
+    }
+
+    private var clock: some View {
+        TimelineView(.everyMinute) { context in
+            VStack(spacing: 3) {
+                Text(context.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .font(.system(size: 15, weight: .medium)).foregroundStyle(.white.opacity(0.8))
+                Text(clockText(context.date))
+                    .font(.system(size: 58, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.65)
+            }
+        }
+    }
+
+    private func clockText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        if clock24 { formatter.dateFormat = "HH:mm" }
+        else { formatter.dateFormat = "h:mm a" }
+        return formatter.string(from: date)
+    }
+
+    private var metadata: some View {
+        VStack(spacing: 4) {
+            Text(music.songTitle.isEmpty ? "Nothing playing" : music.songTitle)
+                .font(.headline).lineLimit(1)
+            Text(music.artistName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var player: some View {
+        VStack(spacing: 12) {
+            Image(nsImage: music.albumArt).resizable().aspectRatio(contentMode: .fit)
+                .frame(width: preset == "music" ? 185 : 95, height: preset == "music" ? 185 : 95)
+                .clipShape(RoundedRectangle(cornerRadius: 15))
+            metadata
+            if visualizer && !reduceMotion && music.isPlaying && Defaults[.useMusicVisualizer] {
+                AudioVisualizerView(isPlaying: .constant(music.isPlaying)).frame(width: 55, height: 18)
+            }
+            if showProgress { seekBar }
+            transport
+        }
+    }
+
+    private var seekBar: some View {
+        TimelineView(.animation(minimumInterval: 1, paused: !music.isPlaying || music.isLiveStream)) { context in
+            MusicSliderView(sliderValue: $sliderValue,
+                duration: Binding(get: { music.songDuration }, set: { music.songDuration = $0 }),
+                lastDragged: $lastDragged, color: music.avgColor, dragging: $dragging,
+                currentDate: context.date, timestampDate: music.timestampDate, elapsedTime: music.elapsedTime,
+                playbackRate: music.playbackRate, isPlaying: music.isPlaying, isLiveStream: music.isLiveStream,
+                onValueChange: { music.seek(to: $0) }, labelLayout: .inline, trailingLabel: .remaining,
+                restingTrackHeight: 5, draggingTrackHeight: 9, tintOverride: accent, desaturatesWhenIdle: true)
+        }
+    }
+
+    private var transport: some View {
+        HStack(spacing: 32) {
+            Button { music.previousTrack() } label: { Image(systemName: "backward.fill").font(.title2) }.accessibilityLabel("Previous track")
+            Button { music.togglePlay() } label: { Image(systemName: music.isPlaying ? "pause.fill" : "play.fill").font(.largeTitle) }.accessibilityLabel(music.isPlaying ? "Pause" : "Play")
+            Button { music.nextTrack() } label: { Image(systemName: "forward.fill").font(.title2) }.accessibilityLabel("Next track")
+        }
+        .buttonStyle(.plain)
+        .disabled(!music.hasActiveSession)
     }
 }

@@ -94,6 +94,23 @@ struct AirPodsListeningModeSymbol: View {
 }
 
 struct InlineHUD: View {
+    // ATOLL_CUSTOM_V3
+    @Default(.classicVolumeHUD) private var classicVolumeHUD
+    @Default(.classicVolumeHUDColor) private var classicVolumeHUDColor
+    @Default(.classicVolumeHUDHeight) private var classicVolumeHUDHeight
+    @Default(.customVolumeHUDShape) private var customVolumeHUDShape
+    @Default(.customVolumeHUDColorMode) private var customVolumeHUDColorMode
+    @Default(.customVolumeHUDSecondColor) private var customVolumeHUDSecondColor
+    @Default(.customBrightnessHUD) private var customBrightnessHUD
+    @Default(.customBrightnessHUDColor) private var customBrightnessHUDColor
+    @Default(.customBrightnessHUDHeight) private var customBrightnessHUDHeight
+    @Default(.customBrightnessHUDShape) private var customBrightnessHUDShape
+    @Default(.customBrightnessHUDColorMode) private var customBrightnessHUDColorMode
+    @Default(.customBrightnessHUDSecondColor) private var customBrightnessHUDSecondColor
+    @Default(.customHUDAnimate) private var customHUDAnimate
+    @Default(.customHUDAnimationDuration) private var customHUDAnimationDuration
+    @Default(.customHUDShowMuteBar) private var customHUDShowMuteBar
+
     @EnvironmentObject var vm: DynamicIslandViewModel
     @Binding var type: SneakContentType
     @Binding var value: CGFloat
@@ -422,7 +439,19 @@ struct InlineHUD: View {
                     Group {
                         if type == .volume {
                             Group {
-                                if value.isZero {
+                                if classicVolumeHUD && (customHUDShowMuteBar || !value.isZero) {
+                                    HStack(spacing: 5) {
+                                        DraggableProgressBar(value: $value, colorMode: .volume)
+                                            .overlay {
+                                                customBar(isVolume: true)
+                                            }
+                                        if value.isZero {
+                                            Text("muted").font(.caption).foregroundStyle(.gray).lineLimit(1)
+                                        } else {
+                                            PercentageLabel(value: value, isVisible: showProgressPercentages)
+                                        }
+                                    }
+                                } else if value.isZero {
                                     Text("muted")
                                         .font(.caption)
                                         .fontWeight(.medium)
@@ -443,6 +472,11 @@ struct InlineHUD: View {
                         } else {
                             HStack(spacing: 6) {
                                 DraggableProgressBar(value: $value)
+                                    .overlay {
+                                        if type == .brightness && customBrightnessHUD {
+                                            customBar(isVolume: false)
+                                        }
+                                    }
                                 PercentageLabel(value: value, isVisible: showProgressPercentages)
                             }
                         }
@@ -465,6 +499,20 @@ struct InlineHUD: View {
         }
     }
     
+    private func customBar(isVolume: Bool) -> some View {
+        let style = isVolume ? customVolumeHUDShape : customBrightnessHUDShape
+        let mode = isVolume ? customVolumeHUDColorMode : customBrightnessHUDColorMode
+        let primary = isVolume ? classicVolumeHUDColor : customBrightnessHUDColor
+        let secondary = isVolume ? customVolumeHUDSecondColor : customBrightnessHUDSecondColor
+        let requested = isVolume ? classicVolumeHUDHeight : customBrightnessHUDHeight
+        let baseHeight = CGFloat(min(max(requested, 3), 12))
+        let height = style == "slim" ? max(3, baseHeight - 2) : style == "bold" ? min(12, baseHeight + 3) : baseHeight
+        return AtollCustomHUDTrack(value: value, height: height, style: style,
+                                  mode: mode, primary: primary, secondary: secondary,
+                                  animate: customHUDAnimate, duration: customHUDAnimationDuration)
+            .allowsHitTesting(false)
+    }
+
     private struct CircularBatteryIndicator: View {
         let value: CGFloat
         let useColorCoding: Bool
@@ -589,4 +637,54 @@ struct InlineHUD: View {
         .background(Color.black)
         .padding()
         .environmentObject(DynamicIslandViewModel())
+}
+
+// ATOLL_CUSTOM_V3: no polling, timers or external dependencies.
+private struct AtollCustomHUDTrack: View {
+    let value: CGFloat
+    let height: CGFloat
+    let style: String
+    let mode: String
+    let primary: Color
+    let secondary: Color
+    let animate: Bool
+    let duration: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var colors: [Color] {
+        switch mode {
+        case "accent": return [.accentColor, .accentColor]
+        case "gradient": return [primary, secondary]
+        case "rainbow": return [.red, .orange, .yellow, .green, .cyan, .blue, .purple]
+        default: return [primary, primary]
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let radius = style == "square" ? 1.0 : height / 2
+            let width = max(0, geometry.size.width)
+            let fraction = min(max(value, 0), 1)
+            ZStack(alignment: .leading) {
+                Color.black
+                RoundedRectangle(cornerRadius: radius)
+                    .fill(Color.white.opacity(style == "glass" ? 0.17 : 0.24))
+                    .frame(height: height)
+                LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                    .frame(width: width, height: height)
+                    .mask(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: radius)
+                            .frame(width: width * fraction, height: height)
+                    }
+                    .animation(animate && !reduceMotion ? .easeOut(duration: min(max(duration, 0.05), 0.5)) : nil, value: fraction)
+                if style == "glass" {
+                    RoundedRectangle(cornerRadius: radius)
+                        .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.6)
+                        .frame(height: height)
+                }
+            }
+            .frame(height: geometry.size.height)
+        }
+        .accessibilityHidden(true)
+    }
 }
