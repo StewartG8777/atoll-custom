@@ -9791,6 +9791,10 @@ private extension QuickShareProvider {
 // ATOLL_CUSTOM_V3: reactive settings, independent of built-in preferences.
 private struct AtollCustomLockOptions: View {
     let artworkAvailable: Bool
+    @Default(.canopyFullscreenEnabled) private var canopyFullscreen
+    @Default(.canopyFullscreenArtworkScale) private var canopyArtworkScale
+    @Default(.canopyFullscreenBlur) private var canopyBlur
+    @Default(.enableLyrics) private var lyricsEnabled
     @Default(.customLockAutoArtwork) private var automatic
     @Default(.customLockRestoreOnPause) private var restoreOnPause
     @Default(.customLockVisualizer) private var visualizer
@@ -9805,6 +9809,25 @@ private struct AtollCustomLockOptions: View {
             Toggle("Restore wallpaper when automatically expanded music pauses", isOn: $restoreOnPause)
                 .disabled(!artworkAvailable || !automatic)
             Toggle("Allow visualizer on lock screen", isOn: $visualizer)
+            Toggle("Canopy fullscreen layout", isOn: $canopyFullscreen)
+                .disabled(!artworkAvailable)
+            if canopyFullscreen && artworkAvailable {
+                Defaults.Toggle(key: .canopyFullscreenLyrics) {
+                    Text("Show lyrics beside artwork")
+                }
+                .disabled(!lyricsEnabled)
+                if !lyricsEnabled {
+                    Text("Enable Show lyrics in Media settings to use synced lyrics.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $canopyArtworkScale, in: 0.7...1.2, step: 0.05) {
+                    Text("Fullscreen artwork size")
+                }
+                Slider(value: $canopyBlur, in: 0.5...1.5, step: 0.1) {
+                    Text("Fullscreen background blur")
+                }
+            }
             AtollCanopyAppearanceOptions()
             Toggle("Custom lock screen player border", isOn: $border)
             if border {
@@ -9812,6 +9835,10 @@ private struct AtollCustomLockOptions: View {
                 Toggle("Glow around player border", isOn: $glow)
             }
             Button("Reset custom lock screen options") {
+                canopyFullscreen = false
+                Defaults[.canopyFullscreenLyrics] = false
+                canopyArtworkScale = 1
+                canopyBlur = 1
                 automatic = false
                 restoreOnPause = false
                 visualizer = true

@@ -1207,6 +1207,10 @@ extension Defaults.Keys {
     // ATOLL_CUSTOM_V3: optional appearance, using native Defaults persistence.
     static let classicVolumeHUD = Key<Bool>("classicVolumeHUD", default: false)
     // ATOLL_CANOPY_V4
+    static let canopyFullscreenEnabled = Key<Bool>("canopyFullscreenEnabled", default: false)
+    static let canopyFullscreenLyrics = Key<Bool>("canopyFullscreenLyrics", default: false)
+    static let canopyFullscreenArtworkScale = Key<Double>("canopyFullscreenArtworkScale", default: 1)
+    static let canopyFullscreenBlur = Key<Double>("canopyFullscreenBlur", default: 1)
     static let canopyLockBackdrop = Key<String>("canopyLockBackdrop", default: "original")
     static let canopyLockTintStrength = Key<Double>("canopyLockTintStrength", default: 0.28)
     static let canopyLockRadius = Key<Double>("canopyLockRadius", default: 0)

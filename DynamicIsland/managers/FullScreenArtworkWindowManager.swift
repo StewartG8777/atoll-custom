@@ -341,6 +341,10 @@ final class FullScreenArtworkWindowManager: ObservableObject {
     private var artworkLayoutOverCanvasPreferenceCancellable: AnyCancellable?
     private var lyricsTextCancellable: AnyCancellable?
     private var lyricsPreferenceCancellable: AnyCancellable?
+    private var canopyScreenCancellable: AnyCancellable?
+    private var canopyArtworkWindow: NSWindow?
+    private var canopyControlsWindow: NSWindow?
+    private var isShowingCanopy = false
     private let spotifyCanvasFallbackHorizontalMargin: CGFloat = 48
 
     private init() {
@@ -352,19 +356,27 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         observeLyricsPreference()
         observePlaybackStateChanges()
         observeAppTermination()
+        canopyScreenCancellable = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.isShowingCanopy else { return }
+                self.refreshPresentationForCurrentTrack()
+            }
     }
 
     func show(artwork: NSImage, videoURL: URL? = nil, allowLiveWallpaper: Bool = false) {
         guard !isShowing else { return }
-        guard let screen = NSScreen.main else { return }
+        let useCanopy = LockScreenManager.shared.isLocked && Defaults[.canopyFullscreenEnabled]
+        guard let screen = artworkScreen(useCanopy: useCanopy) else { return }
         applyPresentation(
             artwork: artwork,
             videoURL: videoURL,
             allowLiveWallpaper: allowLiveWallpaper,
             on: screen,
-            backupWallpaperConfiguration: true
+            backupWallpaperConfiguration: true,
+            useCanopy: useCanopy
         )
-        observeTrackChanges()
+        if isShowing { observeTrackChanges() }
     }
 
     func hide() {
@@ -386,6 +398,14 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         deferredTrackRefreshTask?.cancel()
         deferredTrackRefreshTask = nil
 
+        if isShowingCanopy {
+            isShowingCanopy = false
+            canopyArtworkWindow?.orderOut(nil)
+            canopyArtworkWindow?.contentView = nil
+            canopyControlsWindow?.orderOut(nil)
+            canopyControlsWindow?.contentView = nil
+            LockScreenPanelManager.shared.setCanopyFullscreenPresented(false)
+        }
         hideVideoWindow()
         hideArtworkOverlay()
         hideLyricsOverlay()
@@ -519,7 +539,11 @@ final class FullScreenArtworkWindowManager: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.resumeWallpaperAgentIfNeeded()
+            if self?.isShowingCanopy == true {
+                self?.hide()
+            } else {
+                self?.resumeWallpaperAgentIfNeeded()
+            }
         }
     }
 
@@ -528,28 +552,32 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         videoURL: URL?,
         allowLiveWallpaper: Bool,
         on screen: NSScreen,
-        backupWallpaperConfiguration: Bool
+        backupWallpaperConfiguration: Bool,
+        useCanopy: Bool
     ) {
         let artworkID = "\(MusicManager.shared.songTitle)|\(MusicManager.shared.artistName)"
         guard let artworkFingerprint = imageFingerprint(for: artwork) else { return }
-        isLiveWallpaperAllowed = allowLiveWallpaper
+        isLiveWallpaperAllowed = allowLiveWallpaper && !useCanopy
         let shouldUseStaticFallbackWallpaper = shouldUseSpotifyStaticFallbackWallpaper(videoURL: videoURL)
-        let shouldUseFallbackLayout = shouldUseSpotifyFallbackLayout(videoURL: videoURL)
-        let effectiveVideoURL = resolvedVideoURL(videoURL: videoURL)
+        let shouldUseFallbackLayout = !useCanopy && shouldUseSpotifyFallbackLayout(videoURL: videoURL)
+        let effectiveVideoURL = useCanopy ? nil : resolvedVideoURL(videoURL: videoURL)
         let overlayMode = artworkOverlayMode(shouldUseFallbackLayout: shouldUseFallbackLayout)
         let previousFallbackState = isShowingSpotifyCanvasFallback
 
         guard let rawArtworkFileURL = persistedArtworkFileURL(for: artwork, fingerprint: artworkFingerprint) else { return }
         let expectCanvas = effectiveVideoURL != nil
-        let blurredFallbackURL = blurredWallpaperFileURL(for: artwork, fingerprint: artworkFingerprint, screen: screen) ?? rawArtworkFileURL
-        let wallpaperURL = (shouldUseStaticFallbackWallpaper || expectCanvas)
-            ? blurredFallbackURL
-            : rawArtworkFileURL
+        let usesBlurredWallpaper = useCanopy || shouldUseStaticFallbackWallpaper || expectCanvas
+        let blurScale = useCanopy ? min(1.5, max(0.5, Defaults[.canopyFullscreenBlur])) : nil
+        let blurredWallpaper = usesBlurredWallpaper
+            ? blurredWallpaperFileURL(for: artwork, fingerprint: artworkFingerprint, screen: screen, canopyBlurScale: blurScale)
+            : nil
+        if useCanopy && blurredWallpaper == nil { return }
+        let wallpaperURL = blurredWallpaper ?? rawArtworkFileURL
         let wallpaperKey = wallpaperIdentityKey(
             fingerprint: artworkFingerprint,
-            usesFallback: shouldUseStaticFallbackWallpaper || expectCanvas,
+            usesFallback: usesBlurredWallpaper,
             screen: screen
-        )
+        ) + (blurScale.map { ":canopy:\($0)" } ?? "")
         let desiredLiveWallpaperFingerprint = effectiveVideoURL?.absoluteString
         let requiresWallpaperRefresh = backupWallpaperConfiguration
             || activeWallpaperKey != wallpaperKey
@@ -559,11 +587,12 @@ final class FullScreenArtworkWindowManager: ObservableObject {
 
         if backupWallpaperConfiguration {
             backupWallpaperConfig()
+            if useCanopy && !hasValidBackup { return }
         }
 
         if requiresWallpaperRefresh {
             if expectCanvas {
-                pendingFallbackStaticURL = blurredFallbackURL
+                pendingFallbackStaticURL = wallpaperURL
                 pendingFallbackWallpaperKey = wallpaperKey
                 activeWallpaperKey = nil
                 activeLiveWallpaperFingerprint = nil
@@ -588,6 +617,14 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         isShowingSpotifyCanvasFallback = shouldUseFallbackLayout
         activeSongTitle = MusicManager.shared.songTitle
         activeArtist = MusicManager.shared.artistName
+
+        if useCanopy {
+            isShowingCanopy = true
+            showCanopyFullscreen(on: screen)
+            LockScreenPanelManager.shared.setCanopyFullscreenPresented(true)
+            scheduleWallpaperTransitionHide(after: .milliseconds(900))
+            return
+        }
 
         if overlayMode == .spotifyFallback {
             installFallbackRightClickMonitorIfNeeded()
@@ -621,15 +658,93 @@ final class FullScreenArtworkWindowManager: ObservableObject {
     private func refreshPresentationForCurrentTrack() {
         guard isShowing else { return }
         guard MusicManager.shared.hasActiveSession else { return }
-        guard let screen = NSScreen.main else { return }
+        guard let screen = artworkScreen(useCanopy: isShowingCanopy) else { return }
 
         applyPresentation(
             artwork: MusicManager.shared.albumArt,
             videoURL: isLiveWallpaperAllowed ? MusicManager.shared.videoArtworkURL : nil,
             allowLiveWallpaper: isLiveWallpaperAllowed,
             on: screen,
-            backupWallpaperConfiguration: false
+            backupWallpaperConfiguration: false,
+            useCanopy: isShowingCanopy
         )
+    }
+
+    private func artworkScreen(useCanopy: Bool) -> NSScreen? {
+        if useCanopy, let screen = LockScreenDisplayContextProvider.shared.contextSnapshot()?.screen {
+            return screen
+        }
+        return NSScreen.main
+    }
+
+    private func showCanopyFullscreen(on screen: NSScreen) {
+        let frame = screen.frame
+        let spacing: CGFloat = 32
+        let controlsHeight: CGFloat = 54
+        let controlsWidth = min(390, frame.width * 0.82)
+        // Keep the top clock and bottom authentication area free of app windows.
+        let controlsBottom = frame.minY + frame.height * 0.23
+        let artworkBottom = controlsBottom + controlsHeight + 18
+        let availableHeight = max(1, frame.minY + frame.height * 0.78 - artworkBottom)
+        let scale = min(1.2, max(0.7, Defaults[.canopyFullscreenArtworkScale]))
+        let side = min(availableHeight, frame.width * 0.42, frame.height * 0.38 * scale)
+        let lyricsWidth = max(0, min(420, frame.width * 0.84 - side - spacing))
+        let canFitLyrics = lyricsWidth >= 175
+        let availableLyricsWidth = canFitLyrics ? lyricsWidth : 0
+        let artworkWidth = side + (canFitLyrics ? spacing + lyricsWidth : 0) + 48
+
+        let artworkFrame = NSRect(
+            x: frame.midX - artworkWidth / 2, y: artworkBottom - 20,
+            width: artworkWidth, height: side + 40
+        )
+        let controlsFrame = NSRect(
+            x: frame.midX - controlsWidth / 2, y: controlsBottom,
+            width: controlsWidth, height: controlsHeight
+        )
+
+        let artworkWindow = canopyArtworkWindow ?? makeCanopyWindow(ignoresMouseEvents: true)
+        canopyArtworkWindow = artworkWindow
+        artworkWindow.setFrame(artworkFrame, display: true)
+        let artwork = CanopyFullscreenArtwork(side: side, lyricsWidth: availableLyricsWidth, spacing: spacing)
+        if let host = artworkWindow.contentView as? NSHostingView<CanopyFullscreenArtwork> {
+            host.rootView = artwork
+        } else {
+            artworkWindow.contentView = NSHostingView(rootView: artwork)
+        }
+
+        let controlsWindow = canopyControlsWindow ?? makeCanopyWindow(ignoresMouseEvents: false)
+        canopyControlsWindow = controlsWindow
+        controlsWindow.setFrame(controlsFrame, display: true)
+        let controls = CanopyFullscreenControls(canFitLyrics: canFitLyrics) { [weak self] in self?.hide() }
+        if let host = controlsWindow.contentView as? CanopyFullscreenControlHost {
+            host.rootView = controls
+        } else {
+            controlsWindow.contentView = CanopyFullscreenControlHost(rootView: controls)
+        }
+
+        artworkWindow.orderFrontRegardless()
+        controlsWindow.orderFrontRegardless()
+    }
+
+    private func makeCanopyWindow(ignoresMouseEvents: Bool) -> NSWindow {
+        let window = NSPanel(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.isMovable = false
+        window.ignoresMouseEvents = ignoresMouseEvents
+        window.becomesKeyOnlyIfNeeded = true
+        window.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary]
+        ScreenCaptureVisibilityManager.shared.register(window, scope: .entireInterface)
+        SkyLightOperator.shared.delegateWindow(window)
+        return window
     }
 
     private func observePanelFrameChanges() {
@@ -741,26 +856,35 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         }
     }
 
-    private func blurredWallpaperFileURL(for artwork: NSImage, fingerprint: String, screen: NSScreen) -> URL? {
-        let pixelSize = wallpaperPixelSize(for: screen)
+    private func blurredWallpaperFileURL(
+        for artwork: NSImage, fingerprint: String, screen: NSScreen, canopyBlurScale: Double? = nil
+    ) -> URL? {
+        let cacheFingerprint = fingerprint + (canopyBlurScale.map { ":canopy:\($0)" } ?? "")
+        let screenPixelSize = wallpaperPixelSize(for: screen)
+        let renderScale = canopyBlurScale == nil ? 1 : min(1, 1280 / max(screenPixelSize.width, screenPixelSize.height))
+        let pixelSize = CGSize(
+            width: (screenPixelSize.width * renderScale).rounded(),
+            height: (screenPixelSize.height * renderScale).rounded()
+        )
 
         if let cached = cachedBlurredArtworkPNG,
-           cachedBlurredArtworkFingerprint == fingerprint,
+           cachedBlurredArtworkFingerprint == cacheFingerprint,
            cachedBlurredArtworkPixelSize == pixelSize,
            FileManager.default.fileExists(atPath: cached.path) {
             return cached
         }
 
-        guard let encoded = encodeBlurredWallpaperPNG(from: artwork, targetPixelSize: pixelSize) else {
+        let radius = canopyBlurScale.map { Double(min(pixelSize.width, pixelSize.height)) * 0.055 * $0 } ?? 28
+        guard let encoded = encodeBlurredWallpaperPNG(from: artwork, targetPixelSize: pixelSize, radius: radius) else {
             return nil
         }
 
-        let tempURL = blurredArtworkCacheFileURL(for: fingerprint, pixelSize: pixelSize)
+        let tempURL = blurredArtworkCacheFileURL(for: cacheFingerprint, pixelSize: pixelSize)
 
         do {
             try encoded.write(to: tempURL, options: .atomic)
             cachedBlurredArtworkPNG = tempURL
-            cachedBlurredArtworkFingerprint = fingerprint
+            cachedBlurredArtworkFingerprint = cacheFingerprint
             cachedBlurredArtworkPixelSize = pixelSize
             return tempURL
         } catch {
@@ -822,7 +946,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
         return String(hasher.finalize())
     }
 
-    private func encodeBlurredWallpaperPNG(from artwork: NSImage, targetPixelSize: CGSize) -> Data? {
+    private func encodeBlurredWallpaperPNG(from artwork: NSImage, targetPixelSize: CGSize, radius: Double) -> Data? {
         guard let tiffData = artwork.tiffRepresentation,
               let sourceImage = CIImage(data: tiffData)
         else { return nil }
@@ -847,7 +971,7 @@ final class FullScreenArtworkWindowManager: ObservableObject {
 
         let blurredImage = scaledImage
             .clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 28])
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
             .cropped(to: targetRect)
             .applyingFilter(
                 "CIColorControls",

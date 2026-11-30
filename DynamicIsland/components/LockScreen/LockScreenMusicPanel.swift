@@ -735,10 +735,6 @@ struct LockScreenMusicPanel: View {
         let artwork = musicManager.albumArt
         let videoURL = musicManager.videoArtworkURL
 
-        withAnimation(.easeInOut(duration: 0.28)) {
-            isArtworkFullscreen = true
-        }
-
         FullScreenArtworkWindowManager.shared.onDismiss = {
             Task { @MainActor in
                 withAnimation(.easeInOut(duration: 0.28)) {
@@ -752,6 +748,13 @@ struct LockScreenMusicPanel: View {
             videoURL: fullscreenVideoArtwork ? videoURL : nil,
             allowLiveWallpaper: fullscreenVideoArtwork
         )
+        if fullscreenArtworkManager.isShowing {
+            withAnimation(.easeInOut(duration: 0.28)) {
+                isArtworkFullscreen = true
+            }
+        } else {
+            fullscreenArtworkManager.onDismiss = nil
+        }
     }
 
     private func registerInteraction() {

@@ -280,6 +280,12 @@ class LockScreenPanelManager {
         showPanel()
     }
 
+    func setCanopyFullscreenPresented(_ presented: Bool) {
+        // Retain the existing view's fullscreen dismissal and pause lifecycle.
+        panelWindow?.ignoresMouseEvents = presented
+        panelWindow?.alphaValue = presented ? 0 : 1
+    }
+
     func hidePanel() {
         print("[\(timestamp())] LockScreenPanelManager: hidePanel")
 
