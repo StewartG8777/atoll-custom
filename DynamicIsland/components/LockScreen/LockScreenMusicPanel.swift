@@ -309,7 +309,7 @@ struct LockScreenMusicPanel: View {
         }
     }
     
-    private var panelContent: some View {
+    private var panelSurface: some View {
         ZStack(alignment: .topLeading) {
             panelBackgroundLayer
                 .overlay {
@@ -360,6 +360,10 @@ struct LockScreenMusicPanel: View {
         }
         .animation(.easeInOut(duration: 0.28), value: isExpanded)
         .animation(.easeInOut(duration: 0.24), value: shouldShowVolumeSlider)
+    }
+
+    private var panelLifecycle: some View {
+        panelSurface
         .onAppear {
             sliderValue = musicManager.elapsedTime
             isActive = true
@@ -394,6 +398,10 @@ struct LockScreenMusicPanel: View {
                 customAutoArtworkOwned = false
             }
         }
+    }
+
+    private var panelArtworkLifecycle: some View {
+        panelLifecycle
         .onDisappear {
             if customAutoArtworkOwned {
                 fullscreenArtworkManager.hide()
@@ -418,6 +426,10 @@ struct LockScreenMusicPanel: View {
         .onChange(of: isExpanded) { _, expanded in
             updatePanelSize()
         }
+    }
+
+    private var panelOutputObservers: some View {
+        panelArtworkLifecycle
         .onChange(of: showMediaOutputControl) { _, enabled in
             if !enabled {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
@@ -444,6 +456,10 @@ struct LockScreenMusicPanel: View {
                 updatePanelSize()
             }
         }
+    }
+
+    private var panelContent: some View {
+        panelOutputObservers
         .onChange(of: enableLyrics) { _, _ in
             withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) {
                 updatePanelSize()
