@@ -55,6 +55,9 @@ struct DynamicNotchApp: App {
             Button("Toggle Canopy-style desktop widget") {
                 AtollCanopyWidgetController.shared.toggle()
             }
+            Button("Photo Transfer…") {
+                PhotoTransferTray.shared.show()
+            }
             CheckForUpdatesView(updater: updaterController.updater)
             Divider()
             Button("Restart Atoll") {
