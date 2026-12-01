@@ -94,16 +94,18 @@ final class PhotoTransferTray: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private nonisolated static func imageFiles(in directory: URL) throws -> [URL: FileStamp] {
-        let keys: Set<URLResourceKey> = [.contentTypeKey, .isRegularFileKey, .isSymbolicLinkKey,
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey,
                                          .fileSizeKey, .contentModificationDateKey]
         let urls = try FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles
         )
+        let photoExtensions: Set<String> = ["heic", "heif", "jpg", "jpeg", "png", "dng", "tif", "tiff", "gif", "webp", "avif", "bmp"]
         var images: [URL: FileStamp] = [:]
         for url in urls {
             guard let values = try? url.resourceValues(forKeys: keys),
                   values.isRegularFile == true, values.isSymbolicLink != true,
-                  values.contentType?.conforms(to: .image) == true,
+                  photoExtensions.contains(url.pathExtension.lowercased())
+                      || UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true,
                   let size = values.fileSize, size > 0 else { continue }
             images[url] = FileStamp(size: size, modified: values.contentModificationDate)
         }
