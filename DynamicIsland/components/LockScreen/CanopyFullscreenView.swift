@@ -77,14 +77,34 @@ struct CanopyFullscreenControls: View {
     @Default(.enableLyrics) private var lyricsEnabled
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(music.songTitle).font(.subheadline.weight(.semibold))
+        VStack(spacing: 5) {
+            VStack(spacing: 1) {
+                Text(music.songTitle).font(.callout.weight(.semibold))
                 Text(music.artistName).font(.caption).foregroundStyle(.white.opacity(0.75))
             }
             .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
 
+            if music.songDuration > 0 {
+                ProgressView(value: min(max(0, music.elapsedTime), music.songDuration), total: music.songDuration)
+                    .tint(.white.opacity(0.8))
+                    .accessibilityLabel("Playback progress")
+            }
+
+            playbackButtons
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {
+            RoundedRectangle(cornerRadius: 18).fill(.black.opacity(0.62))
+        }
+        .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.28)) }
+        .foregroundStyle(.white)
+        .colorScheme(.dark)
+    }
+
+    private var playbackButtons: some View {
+        HStack(spacing: 10) {
             control("backward.fill", label: "Previous track", action: music.previousTrack)
             control(
                 music.isPlaying ? "pause.fill" : "play.fill",
@@ -100,15 +120,6 @@ struct CanopyFullscreenControls: View {
             }
             control("xmark", label: "Close fullscreen artwork", action: dismiss)
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            Capsule().fill(.ultraThinMaterial)
-            Capsule().fill(.black.opacity(0.45))
-        }
-        .overlay { Capsule().strokeBorder(.white.opacity(0.24)) }
-        .foregroundStyle(.white)
-        .colorScheme(.dark)
     }
 
     private func control(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -129,7 +140,7 @@ final class CanopyFullscreenControlHost: NSHostingView<CanopyFullscreenControls>
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         let localPoint = convert(point, from: superview)
-        guard NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        guard NSBezierPath(roundedRect: bounds, xRadius: 18, yRadius: 18)
             .contains(localPoint) else { return nil }
         return super.hitTest(point)
     }
