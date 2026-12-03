@@ -76,7 +76,7 @@ struct MinimalisticMusicPlayerView: View {
                 if showMinimalisticBatteryIndicator || shouldUseDynamicIslandMode(for: vm.screen) {
                     // ── Battery ON / DI mode: original flat layout (unchanged) ──
                     GeometryReader { headerGeo in
-                        let albumArtWidth: CGFloat = 50
+                        let albumArtWidth = minimalisticAlbumArtworkSize
                         let spacing: CGFloat = 10
                         // The right-side time label in the progress bar below is 42pt wide,
                         // trailing-aligned, so its center sits 21pt from the right edge.
@@ -122,7 +122,7 @@ struct MinimalisticMusicPlayerView: View {
                             }
                         }
                     }
-                    .frame(height: 50)
+                    .frame(height: minimalisticAlbumArtworkSize)
                 } else {
                     // ── Battery OFF (notch mode): U-shaped notch-hugging layout ──
                     notchHuggingHeader
@@ -143,7 +143,8 @@ struct MinimalisticMusicPlayerView: View {
 
                 if shouldReserveLyricsSpace {
                     lyricsView
-                        .padding(.top, 10)
+                        .frame(height: minimalisticLyricsExtraHeight - 4)
+                        .padding(.top, 4)
                 }
 
                 timerCountdownSection
@@ -151,8 +152,8 @@ struct MinimalisticMusicPlayerView: View {
                 reminderList
             }
             .padding(.horizontal, shouldUseDynamicIslandMode(for: vm.screen) ? -4 : 12)
-            .padding(.top, shouldUseDynamicIslandMode(for: vm.screen) ? 14 : (batteryOffNotchMode ? 10 : 6))
-            .padding(.bottom, shouldUseDynamicIslandMode(for: vm.screen) ? 14 : (batteryOffNotchMode ? 10 : ReminderLiveActivityManager.baselineMinimalisticBottomPadding))
+            .padding(.top, shouldUseDynamicIslandMode(for: vm.screen) ? 10 : (batteryOffNotchMode ? 10 : 6))
+            .padding(.bottom, shouldUseDynamicIslandMode(for: vm.screen) ? 10 : (batteryOffNotchMode ? 10 : ReminderLiveActivityManager.baselineMinimalisticBottomPadding))
             .frame(maxWidth: .infinity)
             .frame(height: calculateDynamicHeight(), alignment: .top)
             .animation(.smooth(duration: 0.3), value: dynamicHeightSignature)
@@ -270,7 +271,7 @@ struct MinimalisticMusicPlayerView: View {
     /// large empty strip beneath the controls and made the Dynamic Island look
     /// nearly square instead of keeping its regular compact proportions.
     private var shouldReserveLyricsSpace: Bool {
-        enableLyrics && !musicManager.isAdvertisement
+        enableLyrics && minimalisticTrackHasLyrics(musicManager)
     }
 
     /// True when the battery indicator is hidden and we are in notch mode (not DI).
@@ -283,12 +284,12 @@ struct MinimalisticMusicPlayerView: View {
 
         if !batteryOffNotchMode {
             // ── Battery ON / DI: use the exact original height formula ──
-            var height: CGFloat = 50 // header
+            var height = minimalisticAlbumArtworkSize
             height += 6 + 4          // progress bar top padding + bar
-            height += 54 + 2         // controls + top padding
+            height += (shouldShowControlHUDRow ? 42 : minimalisticPlaybackButtonSize + 2) + 4
 
             if shouldReserveLyricsSpace {
-                height += 10 + 40 // lyrics padding + estimated height (increased for 2-line lyrics)
+                height += minimalisticLyricsExtraHeight
             }
             if shouldShowTimerCountdown {
                 height += minimalisticTimerCountdownBlockHeight
@@ -297,8 +298,8 @@ struct MinimalisticMusicPlayerView: View {
                 height += reminderListHeight
             }
 
-            height += isDynamicIsland ? 14 : 15 // top padding
-            height += isDynamicIsland ? 14 : ReminderLiveActivityManager.baselineMinimalisticBottomPadding
+            height += isDynamicIsland ? 10 : 6 // top padding
+            height += isDynamicIsland ? 10 : ReminderLiveActivityManager.baselineMinimalisticBottomPadding
             return height
         }
 
@@ -307,10 +308,10 @@ struct MinimalisticMusicPlayerView: View {
         // visible header in-flow is only the title + artist text (~26pt).
         var height: CGFloat = 26 // reduced header (text only; art overlaps upward)
         height += 4 + 4          // progress bar top padding + bar
-        height += 54 + 2         // controls + top padding
+        height += (shouldShowControlHUDRow ? 42 : minimalisticPlaybackButtonSize + 2) + 4
 
         if shouldReserveLyricsSpace {
-            height += 10 + 40
+            height += minimalisticLyricsExtraHeight
         }
         if shouldShowTimerCountdown {
             height += minimalisticTimerCountdownBlockHeight
@@ -861,7 +862,7 @@ private struct MinimalisticReminderDetailsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .frame(height: 60, alignment: .center)
+        .frame(height: 42, alignment: .center)
         .onAppear { syncHUDValueIfNeeded(force: true) }
         .onChange(of: coordinator.sneakPeek.value) { _, _ in
             syncHUDValueIfNeeded(force: false)
@@ -947,7 +948,7 @@ private struct MinimalisticReminderDetailsView: View {
             icon: musicManager.isPlaying ? (musicManager.isLiveStream ? "stop.fill" : "pause.fill") : "play.fill",
             fontSize: 26,
             fontWeight: .semibold,
-            frameSize: CGSize(width: 54, height: 54),
+            frameSize: CGSize(width: minimalisticPlaybackButtonSize, height: minimalisticPlaybackButtonSize),
             cornerRadius: 22,
             foregroundColor: .white,
             pressEffect: .none,

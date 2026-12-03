@@ -160,9 +160,10 @@ func enforceMinimumNotchWidth() {
         Defaults[.openNotchWidth] = width
     }
 }
-private let minimalisticBaseOpenNotchSize: CGSize = .init(width: 420, height: 180)
-// 10pt top padding + 40pt lyrics content; keep in sync with MinimalisticMusicPlayerView.calculateDynamicHeight
-private let minimalisticLyricsExtraHeight: CGFloat = 50
+private let minimalisticBaseOpenNotchSize: CGSize = .init(width: 420, height: 164)
+let minimalisticLyricsExtraHeight: CGFloat = 28
+let minimalisticAlbumArtworkSize: CGFloat = 64
+let minimalisticPlaybackButtonSize: CGFloat = 40
 let minimalisticTimerCountdownTopPadding: CGFloat = 12
 let minimalisticTimerCountdownContentHeight: CGFloat = 82
 let minimalisticTimerCountdownBlockHeight: CGFloat = minimalisticTimerCountdownTopPadding + minimalisticTimerCountdownContentHeight
@@ -171,16 +172,20 @@ let statsGridSpacingHeight: CGFloat = 12
 let notchShadowPaddingStandard: CGFloat = 18
 let notchShadowPaddingMinimalistic: CGFloat = 12
 
+func minimalisticTrackHasLyrics(_ music: MusicManager) -> Bool {
+    music.hasActiveSession && !music.isAdvertisement && music.lyricsAvailability != .unavailable
+}
+
 @MainActor
 func minimalisticOpenNotchSize(isDynamicIslandMode: Bool) -> CGSize {
     var size = minimalisticBaseOpenNotchSize
 
     if isDynamicIslandMode {
         size.width = 340 // Reduced from 420 for a narrower pill
-        size.height = 144 // Exact height of the minimalistic music player view
+        size.height = 140
     }
 
-    if Defaults[.enableLyrics] && !MusicManager.shared.isAdvertisement {
+    if Defaults[.enableLyrics] && minimalisticTrackHasLyrics(MusicManager.shared) {
         size.height += minimalisticLyricsExtraHeight
     }
     
